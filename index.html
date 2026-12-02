@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script>
+      window.addEventListener(
+        'error',
+        function (event) {
+          if (
+            event &&
+            typeof event.filename === 'string' &&
+            event.filename.indexOf('chrome-extension://') === 0
+          ) {
+            event.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PixelForge – AI Image Annotation &amp; E-commerce Solutions</title>
+    <meta
+      name="description"
+      content="Precision in Every Pixel. PixelForge provides professional AI Image Annotation, Computer Vision labeling, and E-commerce Solutions for international brands."
+    />
+    <meta
+      name="keywords"
+      content="AI Image Annotation Services, Image Annotation Specialist, Bounding Box Annotation, Object Detection Annotation, Image Segmentation Services, E-commerce Product Listing, Shopify Store Management, Amazon Virtual Assistant"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PixelForge" />
+    <meta property="og:title" content="PixelForge – AI Image Annotation &amp; E-commerce Solutions" />
+    <meta
+      property="og:description"
+      content="Professional AI Image Annotation and E-commerce solutions helping businesses improve visual data quality, manage online stores, and scale globally."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PixelForge – AI Image Annotation &amp; E-commerce Solutions" />
+    <meta
+      name="twitter:description"
+      content="Professional AI Image Annotation and E-commerce solutions helping businesses improve visual data quality, manage online stores, and scale globally."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "ProfessionalService",
+        "name": "PixelForge",
+        "description": "PixelForge provides professional AI Image Annotation and E-commerce solutions, helping businesses improve visual data quality, manage online stores, and grow their digital presence.",
+        "email": "mailto:md.aminulislampinak@gmail.com",
+        "sameAs": [
+          "https://www.upwork.com/freelancers/~010f5c5abc85a92490"
+        ],
+        "serviceType": [
+          "AI Image Annotation",
+          "Bounding Box Annotation",
+          "Semantic Segmentation",
+          "E-commerce Product Listing",
+          "Shopify Store Management",
+          "Amazon Virtual Assistance"
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#FAF9F6] text-[#292720] antialiased selection:bg-[#E5DED2] selection:text-[#292720]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #FAF9F6;
+  --color-cream: #F0EDE6;
+  --color-card: #FFFFFF;
+  --color-beige: #E5DED2;
+  --color-taupe: #A58B72;
+  --color-taupe-soft: #B9A58E;
+  --color-charcoal: #292720;
+  --color-muted: #777166;
+  --color-hairline: #E5E1D9;
+  --color-sage: #A9B4A1;
+  --color-slate-blue: #A9B8C6;
+
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #FAF9F6;
+    color: #292720;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: #FAF9F6;
+    color: #292720;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Cormorant Garamond", Georgia, serif;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pf-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes pf-marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.pf-marquee-track-left {
+  animation: pf-marquee-left 40s linear infinite;
+  will-change: transform;
+}
+
+.pf-marquee-track-right {
+  animation: pf-marquee-right 42s linear infinite;
+  will-change: transform;
+}
+
+.pf-hero-ticker-track {
+  animation: pf-marquee-left 30s linear infinite;
+  will-change: transform;
+}
+
+.pf-marquee-container:hover .pf-marquee-track-left,
+.pf-marquee-container:hover .pf-marquee-track-right,
+.pf-marquee-container:hover .pf-hero-ticker-track,
+.pf-marquee-container:focus-within .pf-marquee-track-left,
+.pf-marquee-container:focus-within .pf-marquee-track-right,
+.pf-marquee-container:focus-within .pf-hero-ticker-track {
+  animation-play-state: paused;
+}
+

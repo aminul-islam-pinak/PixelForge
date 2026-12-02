@@ -1,0 +1,6 @@
+{
+  "name": "PixelForge",
+  "description": "Precision in Every Pixel. Professional AI Image Annotation and E-commerce Solutions for global brands, machine learning teams, and online stores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,277 @@
+import {
+  AdminStatusResponse,
+  BlogPost,
+  ContactSubmission,
+  PortfolioItem,
+  PublicContentPayload,
+  QuoteInquiry,
+  ServiceItem,
+  SiteSettings,
+  SubmissionResponse,
+  TestimonialItem,
+} from '../types/api';
+
+// Admin Bearer token kept strictly in JS memory (never persisted in localStorage/sessionStorage)
+let adminBearerToken: string | null = null;
+
+export function setAdminToken(token: string | null): void {
+  adminBearerToken = token;
+}
+
+export function getAdminToken(): string | null {
+  return adminBearerToken;
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error('Unexpected response from server.');
+  }
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (adminBearerToken) {
+    headers.Authorization = `Bearer ${adminBearerToken}`;
+  }
+  return headers;
+}
+
+export async function fetchPublicContent(): Promise<PublicContentPayload> {
+  const res = await fetch('/api/content');
+  const json = await parseJsonSafe<{ ok: boolean; data?: PublicContentPayload; error?: string }>(res);
+  if (!res.ok || !json.ok || !json.data) {
+    throw new Error(json.error || 'Failed to load site content.');
+  }
+  return json.data;
+}
+
+export async function submitQuoteForm(formData: FormData): Promise<SubmissionResponse> {
+  const res = await fetch('/api/quote', {
+    method: 'POST',
+    body: formData,
+  });
+  return parseJsonSafe<SubmissionResponse>(res);
+}
+
+export async function submitContactForm(payload: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  website: string;
+}): Promise<SubmissionResponse> {
+  const res = await fetch('/api/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonSafe<SubmissionResponse>(res);
+}
+
+export const adminApi = {
+  async getStatus(): Promise<AdminStatusResponse> {
+    const res = await fetch('/api/admin/status', {
+      headers: authHeaders(),
+    });
+    return parseJsonSafe<AdminStatusResponse>(res);
+  },
+
+  async setupAccount(
+    username: string,
+    password: string
+  ): Promise<{ ok: boolean; token?: string; error?: string }> {
+    const res = await fetch('/api/admin/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; token?: string; error?: string }>(res);
+    if (json.ok && json.token) {
+      setAdminToken(json.token);
+    }
+    return json;
+  },
+
+  async login(
+    username: string,
+    password: string
+  ): Promise<{ ok: boolean; token?: string; error?: string }> {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; token?: string; error?: string }>(res);
+    if (json.ok && json.token) {
+      setAdminToken(json.token);
+    }
+    return json;
+  },
+
+  logout(): void {
+    setAdminToken(null);
+  },
+
+  async changePassword(password: string): Promise<{ ok: boolean; error?: string }> {
+    const res = await fetch('/api/admin/change-password', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password }),
+    });
+    return parseJsonSafe<{ ok: boolean; error?: string }>(res);
+  },
+
+  async getInquiries(): Promise<{ quotes: QuoteInquiry[]; contacts: ContactSubmission[] }> {
+    const res = await fetch('/api/admin/inquiries', {
+      headers: authHeaders(),
+    });
+    const json = await parseJsonSafe<{
+      ok: boolean;
+      quotes?: QuoteInquiry[];
+      contacts?: ContactSubmission[];
+      error?: string;
+    }>(res);
+    if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to load inquiries.');
+    return { quotes: json.quotes || [], contacts: json.contacts || [] };
+  },
+
+  async updateQuoteStatus(id: string, status: 'new' | 'reviewed' | 'archived'): Promise<void> {
+    const res = await fetch(`/api/admin/quotes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status }),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+    if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to update quote status.');
+  },
+
+  async updateContactStatus(id: string, status: 'new' | 'reviewed' | 'archived'): Promise<void> {
+    const res = await fetch(`/api/admin/contacts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status }),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+    if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to update contact status.');
+  },
+
+  async updateSettings(settings: SiteSettings): Promise<SiteSettings> {
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(settings),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; settings?: SiteSettings; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.settings) throw new Error(json.error || 'Failed to save settings.');
+    return json.settings;
+  },
+
+  async saveService(service: ServiceItem, isNew: boolean): Promise<ServiceItem[]> {
+    const url = isNew
+      ? '/api/admin/services'
+      : `/api/admin/services/${encodeURIComponent(service.slug)}`;
+    const res = await fetch(url, {
+      method: isNew ? 'POST' : 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(service),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; services?: ServiceItem[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.services) throw new Error(json.error || 'Failed to save service.');
+    return json.services;
+  },
+
+  async deleteService(slug: string): Promise<ServiceItem[]> {
+    const res = await fetch(`/api/admin/services/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; services?: ServiceItem[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.services) throw new Error(json.error || 'Failed to delete service.');
+    return json.services;
+  },
+
+  async savePortfolioItem(item: PortfolioItem, isNew: boolean): Promise<PortfolioItem[]> {
+    const url = isNew
+      ? '/api/admin/portfolio'
+      : `/api/admin/portfolio/${encodeURIComponent(item.id)}`;
+    const res = await fetch(url, {
+      method: isNew ? 'POST' : 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(item),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; portfolio?: PortfolioItem[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.portfolio) throw new Error(json.error || 'Failed to save portfolio item.');
+    return json.portfolio;
+  },
+
+  async deletePortfolioItem(id: string): Promise<PortfolioItem[]> {
+    const res = await fetch(`/api/admin/portfolio/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; portfolio?: PortfolioItem[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.portfolio) throw new Error(json.error || 'Failed to delete portfolio item.');
+    return json.portfolio;
+  },
+
+  async saveBlogPost(post: BlogPost, isNew: boolean): Promise<BlogPost[]> {
+    const url = isNew
+      ? '/api/admin/blog'
+      : `/api/admin/blog/${encodeURIComponent(post.slug)}`;
+    const res = await fetch(url, {
+      method: isNew ? 'POST' : 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(post),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; blogPosts?: BlogPost[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.blogPosts) throw new Error(json.error || 'Failed to save article.');
+    return json.blogPosts;
+  },
+
+  async deleteBlogPost(slug: string): Promise<BlogPost[]> {
+    const res = await fetch(`/api/admin/blog/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const json = await parseJsonSafe<{ ok: boolean; blogPosts?: BlogPost[]; error?: string }>(res);
+    if (!res.ok || !json.ok || !json.blogPosts) throw new Error(json.error || 'Failed to delete article.');
+    return json.blogPosts;
+  },
+
+  async saveTestimonial(item: TestimonialItem, isNew: boolean): Promise<TestimonialItem[]> {
+    const url = isNew
+      ? '/api/admin/testimonials'
+      : `/api/admin/testimonials/${encodeURIComponent(item.id)}`;
+    const res = await fetch(url, {
+      method: isNew ? 'POST' : 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(item),
+    });
+    const json = await parseJsonSafe<{
+      ok: boolean;
+      testimonials?: TestimonialItem[];
+      error?: string;
+    }>(res);
+    if (!res.ok || !json.ok || !json.testimonials)
+      throw new Error(json.error || 'Failed to save testimonial.');
+    return json.testimonials;
+  },
+
+  async deleteTestimonial(id: string): Promise<TestimonialItem[]> {
+    const res = await fetch(`/api/admin/testimonials/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const json = await parseJsonSafe<{
+      ok: boolean;
+      testimonials?: TestimonialItem[];
+      error?: string;
+    }>(res);
+    if (!res.ok || !json.ok || !json.testimonials)
+      throw new Error(json.error || 'Failed to delete testimonial.');
+    return json.testimonials;
+  },
+};
