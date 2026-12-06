@@ -93,6 +93,7 @@ export interface QuoteInquiry {
   deadline?: string;
   attachment?: {
     originalName: string;
+    storedName?: string;
     mimeType: string;
     sizeBytes: number;
   };

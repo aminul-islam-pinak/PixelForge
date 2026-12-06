@@ -68,6 +68,10 @@ function AppShell() {
     );
   }
 
+  const normalizedPath = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  const isAdminRoute =
+    normalizedPath === '/pixelforge_admin' || normalizedPath === '/admin';
+
   let pageView: React.ReactNode;
   if (pathname === '/about') {
     pageView = <AboutPage content={content} />;
@@ -85,14 +89,11 @@ function AppShell() {
     pageView = <BlogDetailPage slug={slug} content={content} />;
   } else if (pathname === '/contact') {
     pageView = <ContactPage content={content} />;
-  } else if (pathname === '/pixelforge_admin' || pathname === '/pixelforge_admin/' || pathname === '/admin') {
+  } else if (isAdminRoute) {
     pageView = <AdminPage content={content} onContentChange={setContent} />;
   } else {
     pageView = <HomePage content={content} />;
   }
-
-  const isAdminRoute =
-    pathname === '/pixelforge_admin' || pathname === '/pixelforge_admin/' || pathname === '/admin';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#292720]">

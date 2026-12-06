@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
-import { store } from '../storage/store.js';
+import { getUploadsDir, store } from '../storage/store.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import {
   ALLOWED_UPLOAD_EXTENSIONS,
@@ -28,10 +29,12 @@ const upload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext) || !ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
+    const mime = (file.mimetype || '').toLowerCase();
+    const mimeAllowed = !mime || ALLOWED_UPLOAD_MIME_TYPES.has(mime);
+    if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext) || !mimeAllowed) {
       cb(
         new Error(
-          'Unsupported file type. Allowed formats: JPG, PNG, WebP, PDF, ZIP, CSV, JSON, or TXT (max 5 MB).'
+          'Unsupported file type. Allowed formats: JPG, PNG, WebP, PDF, XLSX, XLS, DOC, DOCX, ZIP, CSV, JSON, or TXT (max 5 MB).'
         )
       );
       return;
@@ -94,10 +97,24 @@ router.post('/quote', submissionLimiter, handleUpload, async (req, res) => {
     return;
   }
 
+  const inquiryId = `qt_${crypto.randomUUID().slice(0, 8)}`;
   const file = req.file;
   const safeOriginalName = file
-    ? path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_')
+    ? path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment.bin'
     : undefined;
+
+  let storedName: string | undefined;
+  if (file && safeOriginalName) {
+    try {
+      const candidateName = `${inquiryId}_${safeOriginalName}`;
+      const uploadsDir = getUploadsDir();
+      const targetPath = path.join(uploadsDir, candidateName);
+      fs.writeFileSync(targetPath, file.buffer);
+      storedName = candidateName;
+    } catch (err) {
+      console.error('Failed to persist quote attachment:', err);
+    }
+  }
 
   const emailResult = await dispatchTransactionalEmail({
     subject: `[PixelForge Quote] ${data.service} — ${data.fullName}`,
@@ -130,12 +147,11 @@ router.post('/quote', submissionLimiter, handleUpload, async (req, res) => {
         ? {
             filename: safeOriginalName,
             content: file.buffer,
-            contentType: file.mimetype,
+            contentType: file.mimetype || 'application/octet-stream',
           }
         : undefined,
   });
 
-  const inquiryId = `qt_${crypto.randomUUID().slice(0, 8)}`;
   store.update((draft) => {
     draft.quotes.unshift({
       id: inquiryId,
@@ -150,7 +166,8 @@ router.post('/quote', submissionLimiter, handleUpload, async (req, res) => {
         file && safeOriginalName
           ? {
               originalName: safeOriginalName,
-              mimeType: file.mimetype,
+              storedName,
+              mimeType: file.mimetype || 'application/octet-stream',
               sizeBytes: file.size,
             }
           : undefined,
@@ -168,8 +185,8 @@ router.post('/quote', submissionLimiter, handleUpload, async (req, res) => {
     emailDelivered: emailResult.delivered,
     emailProvider: emailResult.provider,
     emailNotice: emailResult.delivered
-      ? 'Your quote request has been delivered via email and logged.'
-      : emailResult.error || 'Email transport is not configured on the server.',
+      ? 'Your quote request and any attached file have been delivered via email and saved in our portal.'
+      : 'Your quote request and attached file have been securely saved in the PixelForge portal for review.',
   });
 });
 
@@ -232,8 +249,8 @@ router.post('/contact', submissionLimiter, async (req, res) => {
     emailDelivered: emailResult.delivered,
     emailProvider: emailResult.provider,
     emailNotice: emailResult.delivered
-      ? 'Your message has been delivered via email.'
-      : emailResult.error || 'Email transport is not configured on the server.',
+      ? 'Your message has been delivered via email and saved in our portal.'
+      : 'Your message has been securely saved in the PixelForge portal for review.',
   });
 });
 

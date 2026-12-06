@@ -26,14 +26,18 @@ function safeStringEqual(a: string, b: string): boolean {
 }
 
 export function verifyAdminCredentials(username: string, password: string): boolean {
+  const normalizedUser = username.trim().toLowerCase();
   if (env.adminPasscode) {
-    const expectedUser = env.adminUsername || 'pixelforge_admin';
-    return safeStringEqual(username, expectedUser) && safeStringEqual(password, env.adminPasscode);
+    const expectedUser = (env.adminUsername || 'pixelforge_admin').trim().toLowerCase();
+    return (
+      safeStringEqual(normalizedUser, expectedUser) &&
+      safeStringEqual(password, env.adminPasscode)
+    );
   }
   const state = store.getState();
   if (!state.adminPasswordHash || !state.adminUsername) return false;
   return (
-    safeStringEqual(username, state.adminUsername) &&
+    safeStringEqual(normalizedUser, state.adminUsername.trim().toLowerCase()) &&
     verifyPasswordHash(password, state.adminPasswordHash)
   );
 }

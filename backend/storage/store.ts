@@ -9,6 +9,12 @@ const DATA_DIR = IS_VERCEL
   ? path.join('/tmp', 'pixelforge-data')
   : path.resolve(process.cwd(), 'backend', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+
+export function getUploadsDir(): string {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  return UPLOADS_DIR;
+}
 
 function cloneDefault(): DatabaseState {
   return JSON.parse(JSON.stringify(DEFAULT_CONTENT)) as DatabaseState;

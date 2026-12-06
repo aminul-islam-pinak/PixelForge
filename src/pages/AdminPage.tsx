@@ -2,9 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
   Lock,
   LogOut,
   Plus,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -40,15 +45,22 @@ export function AdminPage({
 }) {
   const { navigate } = useRouter();
   const [status, setStatus] = useState<AdminStatusResponse | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [username, setUsername] = useState('pixelforge_admin');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showSetupPass, setShowSetupPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showNewAdminPass, setShowNewAdminPass] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>('inquiries');
   const [quotes, setQuotes] = useState<QuoteInquiry[]>([]);
   const [contacts, setContacts] = useState<ContactSubmission[]>([]);
+  const [inquiryFilter, setInquiryFilter] = useState<'all' | 'new' | 'reviewed' | 'archived'>('all');
+  const [refreshingInquiries, setRefreshingInquiries] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -82,10 +94,17 @@ export function AdminPage({
   }, []);
 
   const refreshStatus = useCallback(async () => {
-    const st = await adminApi.getStatus();
-    setStatus(st);
-    if (st.authenticated && getAdminToken()) {
-      await loadProtectedData();
+    try {
+      setStatusError(null);
+      const st = await adminApi.getStatus();
+      setStatus(st);
+      if (st.authenticated && getAdminToken()) {
+        await loadProtectedData();
+      }
+    } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Unable to reach admin status service.'
+      );
     }
   }, [loadProtectedData]);
 
@@ -124,6 +143,8 @@ export function AdminPage({
       setPassword('');
       setConfirmPassword('');
       await refreshStatus();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to save admin account.');
     } finally {
       setAuthBusy(false);
     }
@@ -141,6 +162,8 @@ export function AdminPage({
       }
       setPassword('');
       await refreshStatus();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
     } finally {
       setAuthBusy(false);
     }
@@ -152,6 +175,21 @@ export function AdminPage({
   };
 
   // Render loading or Auth Gate
+  if (statusError) {
+    return (
+      <div className="max-w-[520px] mx-auto px-4 py-24 text-center space-y-3">
+        <p className="text-sm text-red-700">{statusError}</p>
+        <button
+          type="button"
+          onClick={() => refreshStatus()}
+          className="px-4 py-2 text-xs font-medium bg-[#292720] text-[#FAF9F6] rounded-sm cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!status) {
     return (
       <div className="max-w-[520px] mx-auto px-4 py-24 text-center text-sm text-[#777166]">
@@ -206,31 +244,59 @@ export function AdminPage({
                   <label className="block text-xs font-medium text-[#292720] mb-1.5">
                     New Admin Password (min 8 chars)
                   </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showSetupPass ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      autoComplete="new-password"
+                      className="w-full px-3.5 py-2.5 pr-11 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSetupPass((prev) => !prev)}
+                      aria-label={showSetupPass ? 'Hide password' : 'Show password'}
+                      title={showSetupPass ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 px-3 flex items-center text-[#777166] hover:text-[#292720] cursor-pointer"
+                    >
+                      {showSetupPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#292720] mb-1.5">
                     Confirm Password
                   </label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showConfirmPass ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                      autoComplete="new-password"
+                      className="w-full px-3.5 py-2.5 pr-11 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPass((prev) => !prev)}
+                      aria-label={showConfirmPass ? 'Hide password' : 'Show password'}
+                      title={showConfirmPass ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 px-3 flex items-center text-[#777166] hover:text-[#292720] cursor-pointer"
+                    >
+                      {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-                {authError && <p className="text-xs text-red-700">{authError}</p>}
+                {authError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-sm">
+                    {authError}
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full py-3 text-sm font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer"
+                  className="w-full py-3 text-sm font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer disabled:opacity-60"
                 >
                   {authBusy ? 'Saving...' : 'Claim & Open Dashboard'}
                 </button>
@@ -246,6 +312,21 @@ export function AdminPage({
                 samples, services, articles, and site settings.
               </p>
 
+              {status.configuredViaEnv && (
+                <div className="mt-4 p-3.5 bg-[#F0EDE6] border border-[#E5E1D9] rounded-sm text-xs text-[#292720] leading-relaxed">
+                  <p className="font-medium">Managed via Server Secrets</p>
+                  <p className="mt-1 text-[#777166]">
+                    Sign in with the <code className="font-mono text-[#292720]">ADMIN_PASSCODE</code>{' '}
+                    set in <strong>AI Studio → Settings → Secrets</strong> (default username:{' '}
+                    <code className="font-mono text-[#292720]">pixelforge_admin</code> unless{' '}
+                    <code className="font-mono text-[#292720]">ADMIN_USERNAME</code> is set). To
+                    set a custom password directly here instead, clear{' '}
+                    <code className="font-mono text-[#292720]">ADMIN_PASSCODE</code> in Secrets and
+                    reload.
+                  </p>
+                </div>
+              )}
+
               <form onSubmit={handleLogin} className="mt-6 space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#292720] mb-1.5">
@@ -256,6 +337,7 @@ export function AdminPage({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required
+                    autoComplete="username"
                     className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
                   />
                 </div>
@@ -263,19 +345,35 @@ export function AdminPage({
                   <label className="block text-xs font-medium text-[#292720] mb-1.5">
                     Admin Password
                   </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showLoginPass ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      autoComplete="current-password"
+                      className="w-full px-3.5 py-2.5 pr-11 text-sm bg-[#FAF9F6] border border-[#E5E1D9] focus:border-[#A58B72] focus:outline-none rounded-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPass((prev) => !prev)}
+                      aria-label={showLoginPass ? 'Hide password' : 'Show password'}
+                      title={showLoginPass ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 px-3 flex items-center text-[#777166] hover:text-[#292720] cursor-pointer"
+                    >
+                      {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-                {authError && <p className="text-xs text-red-700">{authError}</p>}
+                {authError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-sm">
+                    {authError}
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full py-3 text-sm font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer"
+                  className="w-full py-3 text-sm font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer disabled:opacity-60"
                 >
                   {authBusy ? 'Signing In...' : 'Sign In'}
                 </button>
@@ -359,99 +457,208 @@ export function AdminPage({
         )}
 
         {/* TAB 1: INQUIRIES */}
-        {tab === 'inquiries' && (
-          <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm">
-              <h2 className="font-display text-2xl font-semibold text-[#292720] mb-4">
-                Quote Requests ({quotes.length})
-              </h2>
-              {quotes.length === 0 ? (
-                <p className="text-sm text-[#777166]">No quote inquiries submitted yet.</p>
-              ) : (
-                <div className="space-y-4">
-                  {quotes.map((q) => (
-                    <div key={q.id} className="p-4 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold text-[#292720]">{q.fullName}</p>
-                          <p className="text-xs text-[#777166]">
-                            {q.email} {q.companyName ? `· ${q.companyName}` : ''}
-                          </p>
-                        </div>
-                        <select
-                          aria-label={`Status for ${q.fullName}`}
-                          value={q.status}
-                          onChange={async (e) => {
-                            const next = e.target.value as 'new' | 'reviewed' | 'archived';
-                            await adminApi.updateQuoteStatus(q.id, next);
-                            await loadProtectedData();
-                            showNotice('Quote status updated.');
-                          }}
-                          className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
-                        >
-                          <option value="new">New</option>
-                          <option value="reviewed">Reviewed</option>
-                          <option value="archived">Archived</option>
-                        </select>
-                      </div>
-                      <p className="mt-2 text-xs font-medium text-[#A58B72]">{q.service}</p>
-                      <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
-                        {q.description}
-                      </p>
-                      <div className="mt-3 pt-2 border-t border-[#E5E1D9] flex flex-wrap gap-3 text-[11px] text-[#777166]">
-                        {q.budget && <span>Budget: {q.budget}</span>}
-                        {q.deadline && <span>Deadline: {q.deadline}</span>}
-                        {q.attachment && <span>File: {q.attachment.originalName}</span>}
-                        <span>Email: {q.emailDelivered ? 'Delivered' : 'Inbox only'}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+        {tab === 'inquiries' && (() => {
+          const filteredQuotes =
+            inquiryFilter === 'all' ? quotes : quotes.filter((q) => q.status === inquiryFilter);
+          const filteredContacts =
+            inquiryFilter === 'all'
+              ? contacts
+              : contacts.filter((c) => c.status === inquiryFilter);
 
-            <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm">
-              <h2 className="font-display text-2xl font-semibold text-[#292720] mb-4">
-                Contact Messages ({contacts.length})
-              </h2>
-              {contacts.length === 0 ? (
-                <p className="text-sm text-[#777166]">No contact messages received yet.</p>
-              ) : (
-                <div className="space-y-4">
-                  {contacts.map((c) => (
-                    <div key={c.id} className="p-4 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold text-[#292720]">{c.name}</p>
-                          <p className="text-xs text-[#777166]">{c.email}</p>
-                        </div>
-                        <select
-                          aria-label={`Status for ${c.name}`}
-                          value={c.status}
-                          onChange={async (e) => {
-                            const next = e.target.value as 'new' | 'reviewed' | 'archived';
-                            await adminApi.updateContactStatus(c.id, next);
-                            await loadProtectedData();
-                            showNotice('Contact status updated.');
-                          }}
-                          className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
-                        >
-                          <option value="new">New</option>
-                          <option value="reviewed">Reviewed</option>
-                          <option value="archived">Archived</option>
-                        </select>
-                      </div>
-                      <p className="mt-2 text-xs font-medium text-[#A58B72]">{c.subject}</p>
-                      <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
-                        {c.message}
-                      </p>
-                    </div>
-                  ))}
+          return (
+            <div className="mt-8 space-y-6">
+              <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-4 sm:p-5 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#A58B72]">
+                    Manual Review Portal
+                  </p>
+                  <p className="text-xs text-[#777166] mt-0.5">
+                    All submitted quote forms, PDF/file attachments, and contact messages appear here immediately.
+                  </p>
                 </div>
-              )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['all', 'new', 'reviewed', 'archived'] as const).map((statusOpt) => (
+                    <button
+                      key={statusOpt}
+                      type="button"
+                      onClick={() => setInquiryFilter(statusOpt)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-sm border capitalize cursor-pointer transition-colors ${
+                        inquiryFilter === statusOpt
+                          ? 'bg-[#292720] text-[#FAF9F6] border-[#292720]'
+                          : 'bg-[#FAF9F6] text-[#777166] border-[#E5E1D9] hover:border-[#A58B72]'
+                      }`}
+                    >
+                      {statusOpt}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    disabled={refreshingInquiries}
+                    onClick={async () => {
+                      setRefreshingInquiries(true);
+                      try {
+                        await loadProtectedData();
+                        showNotice('Inbox refreshed.');
+                      } finally {
+                        setRefreshingInquiries(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#FAF9F6] border border-[#E5E1D9] hover:border-[#A58B72] text-[#292720] rounded-sm cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${refreshingInquiries ? 'animate-spin' : ''}`}
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm">
+                  <h2 className="font-display text-2xl font-semibold text-[#292720] mb-4">
+                    Quote Requests ({filteredQuotes.length})
+                  </h2>
+                  {filteredQuotes.length === 0 ? (
+                    <p className="text-sm text-[#777166]">No quote inquiries found for this filter.</p>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredQuotes.map((q) => (
+                        <div key={q.id} className="p-4 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-[#292720]">{q.fullName}</p>
+                              <p className="text-xs text-[#777166]">
+                                {q.email} {q.companyName ? `· ${q.companyName}` : ''}
+                              </p>
+                              <p className="text-[11px] text-[#777166] mt-0.5">
+                                Submitted: {new Date(q.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                            <select
+                              aria-label={`Status for ${q.fullName}`}
+                              value={q.status}
+                              onChange={async (e) => {
+                                const next = e.target.value as 'new' | 'reviewed' | 'archived';
+                                await adminApi.updateQuoteStatus(q.id, next);
+                                await loadProtectedData();
+                                showNotice('Quote status updated.');
+                              }}
+                              className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
+                            >
+                              <option value="new">New</option>
+                              <option value="reviewed">Reviewed</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                          </div>
+                          <p className="mt-2.5 text-xs font-medium text-[#A58B72]">{q.service}</p>
+                          <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
+                            {q.description}
+                          </p>
+
+                          {q.attachment && (
+                            <div className="mt-3 p-2.5 bg-[#FFFFFF] border border-[#E5E1D9] rounded-sm flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <FileText className="w-4 h-4 text-[#A58B72] shrink-0" />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium text-[#292720] truncate">
+                                    {q.attachment.originalName}
+                                  </p>
+                                  <p className="text-[11px] text-[#777166]">
+                                    {Math.max(1, Math.round(q.attachment.sizeBytes / 1024))} KB
+                                  </p>
+                                </div>
+                              </div>
+                              {q.attachment.storedName ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await adminApi.downloadQuoteAttachment(
+                                        q.id,
+                                        q.attachment!.originalName
+                                      );
+                                    } catch (err) {
+                                      setErrorMsg(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Failed to download attachment.'
+                                      );
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] text-xs font-medium rounded-sm cursor-pointer shrink-0"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download File</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-[#777166]">Metadata only</span>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="mt-3 pt-2 border-t border-[#E5E1D9] flex flex-wrap items-center gap-3 text-[11px] text-[#777166]">
+                            {q.budget && <span>Budget: {q.budget}</span>}
+                            {q.deadline && <span>Deadline: {q.deadline}</span>}
+                            <span>Delivery: {q.emailDelivered ? 'Emailed & Saved' : 'Saved in Portal'}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm">
+                  <h2 className="font-display text-2xl font-semibold text-[#292720] mb-4">
+                    Contact Messages ({filteredContacts.length})
+                  </h2>
+                  {filteredContacts.length === 0 ? (
+                    <p className="text-sm text-[#777166]">No contact messages found for this filter.</p>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredContacts.map((c) => (
+                        <div key={c.id} className="p-4 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-[#292720]">{c.name}</p>
+                              <p className="text-xs text-[#777166]">{c.email}</p>
+                              <p className="text-[11px] text-[#777166] mt-0.5">
+                                Submitted: {new Date(c.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                            <select
+                              aria-label={`Status for ${c.name}`}
+                              value={c.status}
+                              onChange={async (e) => {
+                                const next = e.target.value as 'new' | 'reviewed' | 'archived';
+                                await adminApi.updateContactStatus(c.id, next);
+                                await loadProtectedData();
+                                showNotice('Contact status updated.');
+                              }}
+                              className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
+                            >
+                              <option value="new">New</option>
+                              <option value="reviewed">Reviewed</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                          </div>
+                          <p className="mt-2.5 text-xs font-medium text-[#A58B72]">{c.subject}</p>
+                          <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
+                            {c.message}
+                          </p>
+                          <div className="mt-3 pt-2 border-t border-[#E5E1D9] text-[11px] text-[#777166]">
+                            Delivery: {c.emailDelivered ? 'Emailed & Saved' : 'Saved in Portal'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* TAB 2: SERVICES */}
         {tab === 'services' && (
@@ -1247,20 +1454,26 @@ export function AdminPage({
             <div className="lg:col-span-4 space-y-6">
               <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm space-y-3">
                 <h3 className="font-display text-2xl font-semibold text-[#292720]">
-                  Server Email Transport
+                  Inquiry Storage &amp; Email Transport
                 </h3>
                 <p className="text-xs text-[#777166]">
-                  Status:{' '}
+                  Portal Inbox:{' '}
+                  <strong className="text-[#292720]">Active (Quotes, Messages &amp; PDFs Saved)</strong>
+                </p>
+                <p className="text-xs text-[#777166]">
+                  Auto-Email Relay:{' '}
                   <strong className="text-[#292720]">
-                    {status.emailConfigured ? `Active (${status.emailProvider})` : 'Not Configured'}
+                    {status.emailConfigured ? `Active (${status.emailProvider})` : 'Manual Review Mode'}
                   </strong>
                 </p>
                 <p className="text-xs text-[#777166] leading-relaxed">
-                  To forward quote and contact submissions automatically via email, add{' '}
+                  All submissions and attachments are stored directly in the{' '}
+                  <strong>Inquiries</strong> tab for manual checking and file download. When you
+                  later host the site and want automatic email copies, add{' '}
                   <code className="font-mono">RESEND_API_KEY</code> or{' '}
                   <code className="font-mono">SMTP_HOST</code>,{' '}
                   <code className="font-mono">SMTP_USER</code>, and{' '}
-                  <code className="font-mono">SMTP_PASS</code> in Settings → Secrets.
+                  <code className="font-mono">SMTP_PASS</code> in environment settings.
                 </p>
               </div>
 
@@ -1292,14 +1505,30 @@ export function AdminPage({
                       <label className="block text-xs font-medium mb-1">
                         New Admin Password (min 8 chars)
                       </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={newAdminPass}
-                        onChange={(e) => setNewAdminPass(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showNewAdminPass ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          value={newAdminPass}
+                          onChange={(e) => setNewAdminPass(e.target.value)}
+                          autoComplete="new-password"
+                          className="w-full px-3 py-2 pr-10 text-sm bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewAdminPass((prev) => !prev)}
+                          aria-label={showNewAdminPass ? 'Hide password' : 'Show password'}
+                          title={showNewAdminPass ? 'Hide password' : 'Show password'}
+                          className="absolute inset-y-0 right-0 px-2.5 flex items-center text-[#777166] hover:text-[#292720] cursor-pointer"
+                        >
+                          {showNewAdminPass ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                     <button
                       type="submit"

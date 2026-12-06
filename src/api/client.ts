@@ -138,6 +138,25 @@ export const adminApi = {
     return { quotes: json.quotes || [], contacts: json.contacts || [] };
   },
 
+  async downloadQuoteAttachment(quoteId: string, filename: string): Promise<void> {
+    const res = await fetch(`/api/admin/quotes/${encodeURIComponent(quoteId)}/attachment`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      const json = await parseJsonSafe<{ error?: string }>(res).catch(() => ({ error: undefined }));
+      throw new Error(json.error || 'Attachment file could not be downloaded.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
   async updateQuoteStatus(id: string, status: 'new' | 'reviewed' | 'archived'): Promise<void> {
     const res = await fetch(`/api/admin/quotes/${encodeURIComponent(id)}`, {
       method: 'PATCH',

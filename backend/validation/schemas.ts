@@ -54,6 +54,11 @@ export const adminAuthSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
 });
 
+export const adminLoginSchema = z.object({
+  username: z.string().trim().min(1, 'Admin username is required.').max(60),
+  password: z.string().min(1, 'Admin password is required.').max(128),
+});
+
 export const adminPasswordChangeSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
 });
@@ -159,9 +164,15 @@ export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
   'application/pdf',
+  'application/x-pdf',
   'application/zip',
   'application/x-zip-compressed',
+  'application/octet-stream',
   'text/csv',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/json',
   'text/plain',
 ]);
@@ -174,6 +185,10 @@ export const ALLOWED_UPLOAD_EXTENSIONS = new Set([
   '.pdf',
   '.zip',
   '.csv',
+  '.xlsx',
+  '.xls',
+  '.doc',
+  '.docx',
   '.json',
   '.txt',
 ]);

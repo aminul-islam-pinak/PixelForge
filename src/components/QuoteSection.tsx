@@ -23,7 +23,21 @@ const quoteSchema = z.object({
 
 type QuoteFormValues = z.infer<typeof quoteSchema>;
 
-const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.zip', '.csv', '.json', '.txt'];
+const ALLOWED_EXTENSIONS = [
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.pdf',
+  '.xlsx',
+  '.xls',
+  '.doc',
+  '.docx',
+  '.zip',
+  '.csv',
+  '.json',
+  '.txt',
+];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export function QuoteSection({
@@ -38,13 +52,13 @@ export function QuoteSection({
   const [fileError, setFileError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<SubmissionResponse | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedMailto, setSubmittedMailto] = useState<string>('');
 
   const {
     register,
     handleSubmit,
     setValue,
     reset,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<QuoteFormValues>({
     resolver: zodResolver(quoteSchema),
@@ -77,7 +91,7 @@ export function QuoteSection({
     const validExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
     if (!validExt) {
       setFileError(
-        'Unsupported file type. Allowed: JPG, PNG, WebP, PDF, ZIP, CSV, JSON, or TXT.'
+        'Unsupported file type. Allowed: JPG, PNG, WebP, PDF, XLSX, XLS, DOC, DOCX, ZIP, CSV, JSON, or TXT.'
       );
       setAttachment(null);
       e.target.value = '';
@@ -118,35 +132,33 @@ export function QuoteSection({
         return;
       }
 
+      setSubmittedMailto(
+        `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
+          `[Quote Request] ${values.service || 'PixelForge Service'}`
+        )}&body=${encodeURIComponent(
+          `Name: ${values.fullName}\nCompany: ${values.companyName || 'N/A'}\nBudget: ${
+            values.budget || 'N/A'
+          }\nDeadline: ${values.deadline || 'N/A'}\n\nProject Details:\n${
+            values.description
+          }`
+        )}`
+      );
       setSubmitResult(response);
-      if (response.emailDelivered) {
-        reset({
-          fullName: '',
-          email: '',
-          companyName: '',
-          service: services[0]?.title || '',
-          description: '',
-          budget: '',
-          deadline: '',
-          website: '',
-        });
-        setAttachment(null);
-      }
+      reset({
+        fullName: '',
+        email: '',
+        companyName: '',
+        service: services[0]?.title || '',
+        description: '',
+        budget: '',
+        deadline: '',
+        website: '',
+      });
+      setAttachment(null);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Network error submitting quote.');
     }
   };
-
-  const currentValues = watch();
-  const mailtoHref = `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
-    `[Quote Request] ${currentValues.service || 'PixelForge Service'}`
-  )}&body=${encodeURIComponent(
-    `Name: ${currentValues.fullName}\nCompany: ${currentValues.companyName || 'N/A'}\nBudget: ${
-      currentValues.budget || 'N/A'
-    }\nDeadline: ${currentValues.deadline || 'N/A'}\n\nProject Details:\n${
-      currentValues.description
-    }`
-  )}`;
 
   return (
     <section id="quote" className="bg-[#F0EDE6]/70 py-20 lg:py-24 border-b border-[#E5E1D9]">
@@ -180,7 +192,8 @@ export function QuoteSection({
                 </ul>
               </div>
               <div className="pt-4 border-t border-[#E5E1D9] text-xs text-[#777166]">
-                Accepted attachments: JPG, PNG, WebP, PDF, ZIP, CSV, JSON, TXT (max 5 MB).
+                Accepted attachments: JPG, PNG, WebP, PDF, XLSX, XLS, DOC, DOCX, ZIP, CSV, JSON,
+                TXT (max 5 MB).
               </div>
             </div>
           </div>
@@ -373,43 +386,27 @@ export function QuoteSection({
                 </div>
               )}
 
-              {submitResult && submitResult.emailDelivered && (
+              {submitResult && submitResult.ok && (
                 <div
                   role="status"
-                  className="flex items-start gap-2.5 p-4 bg-[#A9B4A1]/20 border border-[#A9B4A1] text-[#292720] text-xs rounded-sm"
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#292720]" />
-                  <div>
-                    <p className="font-semibold">Quote Request Delivered Successfully</p>
-                    <p className="mt-0.5 text-[#777166]">{submitResult.emailNotice}</p>
-                  </div>
-                </div>
-              )}
-
-              {submitResult && !submitResult.emailDelivered && (
-                <div
-                  role="status"
-                  className="p-4 bg-[#F0EDE6] border border-[#A58B72] text-[#292720] text-xs rounded-sm space-y-2.5"
+                  className="p-4 bg-[#A9B4A1]/20 border border-[#A9B4A1] text-[#292720] text-xs rounded-sm space-y-2.5"
                 >
                   <div className="flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#A58B72]" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#292720]" />
                     <div>
-                      <p className="font-semibold">
-                        Saved to PixelForge Portal (Email Relay Not Yet Configured)
-                      </p>
-                      <p className="mt-0.5 text-[#777166]">
-                        {submitResult.emailNotice} To ensure immediate email delivery, you can also
-                        send this request directly via your email app below.
-                      </p>
+                      <p className="font-semibold">Quote Request Submitted Successfully</p>
+                      <p className="mt-0.5 text-[#777166]">{submitResult.emailNotice}</p>
                     </div>
                   </div>
-                  <a
-                    href={mailtoHref}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#292720] text-[#FAF9F6] font-medium rounded-sm hover:bg-[#3f3b31] transition-colors"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Send Directly to {settings.contactEmail}</span>
-                  </a>
+                  {!submitResult.emailDelivered && submittedMailto && (
+                    <a
+                      href={submittedMailto}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#292720] text-[#FAF9F6] font-medium rounded-sm hover:bg-[#3f3b31] transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Also Send a Quick Copy to {settings.contactEmail}</span>
+                    </a>
+                  )}
                 </div>
               )}
 

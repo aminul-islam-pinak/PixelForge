@@ -19,12 +19,12 @@ type ContactFormValues = z.infer<typeof contactSchema>;
 export function ContactSection({ settings }: { settings: SiteSettings }) {
   const [result, setResult] = useState<SubmissionResponse | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedMailto, setSubmittedMailto] = useState<string>('');
 
   const {
     register,
     handleSubmit,
     reset,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<ContactFormValues>({
     resolver: zodResolver(contactSchema),
@@ -52,22 +52,21 @@ export function ContactSection({ settings }: { settings: SiteSettings }) {
         setSubmitError(response.error || 'Could not send your message.');
         return;
       }
+      setSubmittedMailto(
+        `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
+          values.subject || 'Project Inquiry — PixelForge'
+        )}&body=${encodeURIComponent(
+          `Name: ${values.name || ''}\n\n${values.message || ''}`
+        )}`
+      );
       setResult(response);
-      if (response.emailDelivered) {
-        reset();
-      }
+      reset();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Network error sending message.');
     }
   };
 
-  const values = watch();
   const cleanWhatsapp = settings.whatsappNumber.replace(/[^\d]/g, '');
-  const mailtoHref = `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
-    values.subject || 'Project Inquiry — PixelForge'
-  )}&body=${encodeURIComponent(
-    `Name: ${values.name || ''}\n\n${values.message || ''}`
-  )}`;
 
   return (
     <section id="contact" className="bg-[#FAF9F6] py-20 lg:py-24">
@@ -235,43 +234,27 @@ export function ContactSection({ settings }: { settings: SiteSettings }) {
                 </div>
               )}
 
-              {result && result.emailDelivered && (
+              {result && result.ok && (
                 <div
                   role="status"
-                  className="flex items-start gap-2.5 p-4 bg-[#A9B4A1]/20 border border-[#A9B4A1] text-[#292720] text-xs rounded-sm"
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">Email Message Sent</p>
-                    <p className="mt-0.5 text-[#777166]">{result.emailNotice}</p>
-                  </div>
-                </div>
-              )}
-
-              {result && !result.emailDelivered && (
-                <div
-                  role="status"
-                  className="p-4 bg-[#F0EDE6] border border-[#A58B72] text-[#292720] text-xs rounded-sm space-y-2.5"
+                  className="p-4 bg-[#A9B4A1]/20 border border-[#A9B4A1] text-[#292720] text-xs rounded-sm space-y-2.5"
                 >
                   <div className="flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#A58B72]" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-semibold">
-                        Message Logged in PixelForge Portal (Email Transport Pending Setup)
-                      </p>
-                      <p className="mt-0.5 text-[#777166]">
-                        {result.emailNotice} Send directly using your mail app below to ensure
-                        instant inbox delivery.
-                      </p>
+                      <p className="font-semibold">Message Received Successfully</p>
+                      <p className="mt-0.5 text-[#777166]">{result.emailNotice}</p>
                     </div>
                   </div>
-                  <a
-                    href={mailtoHref}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#292720] text-[#FAF9F6] font-medium rounded-sm hover:bg-[#3f3b31] transition-colors"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Open Email Client ({settings.contactEmail})</span>
-                  </a>
+                  {!result.emailDelivered && submittedMailto && (
+                    <a
+                      href={submittedMailto}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#292720] text-[#FAF9F6] font-medium rounded-sm hover:bg-[#3f3b31] transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Also Email {settings.contactEmail} Directly</span>
+                    </a>
+                  )}
                 </div>
               )}
 

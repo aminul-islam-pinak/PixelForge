@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { env } from '../config/env.js';
 import {
@@ -11,9 +13,10 @@ import {
   verifyAdminToken,
 } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
-import { store } from '../storage/store.js';
+import { getUploadsDir, store } from '../storage/store.js';
 import {
   adminAuthSchema,
+  adminLoginSchema,
   adminPasswordChangeSchema,
   blogUpsertSchema,
   inquiryStatusSchema,
@@ -87,7 +90,7 @@ router.post('/login', authLimiter, (req, res) => {
     return;
   }
 
-  const parsed = adminAuthSchema.safeParse(req.body);
+  const parsed = adminLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       ok: false,
@@ -138,6 +141,25 @@ router.get('/inquiries', (_req, res) => {
     quotes: state.quotes,
     contacts: state.contacts,
   });
+});
+
+router.get('/quotes/:id/attachment', (req, res) => {
+  const quote = store.getState().quotes.find((q) => q.id === req.params.id);
+  if (!quote || !quote.attachment?.storedName) {
+    res.status(404).json({ ok: false, error: 'Attachment file is not available.' });
+    return;
+  }
+
+  const uploadsDir = path.resolve(getUploadsDir());
+  const safeFile = path.basename(quote.attachment.storedName);
+  const resolvedPath = path.resolve(uploadsDir, safeFile);
+
+  if (!resolvedPath.startsWith(`${uploadsDir}${path.sep}`) || !fs.existsSync(resolvedPath)) {
+    res.status(404).json({ ok: false, error: 'Attachment file was not found on server storage.' });
+    return;
+  }
+
+  res.download(resolvedPath, quote.attachment.originalName);
 });
 
 router.patch('/quotes/:id', (req, res) => {
