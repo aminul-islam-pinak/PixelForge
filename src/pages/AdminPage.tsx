@@ -185,29 +185,37 @@ export function AdminPage({
     window.setTimeout(() => setNotice(null), 4000);
   };
 
+  const [unauthorizedDomainHint, setUnauthorizedDomainHint] = useState<string | null>(null);
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    setErrorMsg(null);
+    setUnauthorizedDomainHint(null);
     setAuthBusy(true);
     try {
       const user = await signInWithAdminGoogle();
       if (!isAuthorizedAdminUser(user)) {
-        setAuthError(
-          `Signed in as ${user.email || 'unknown account'}, which does not have PixelForge Admin access. Please choose aminulislam2025.skz@gmail.com or md.aminulislampinak@gmail.com.`
-        );
+        const msg = `Signed in as ${user.email || 'unknown account'}, which does not have PixelForge Admin access. Please choose aminulislam2025.skz@gmail.com or md.aminulislampinak@gmail.com.`;
+        setAuthError(msg);
+        setErrorMsg(msg);
         return;
       }
       await loadProtectedData();
+      showNotice('Google Cloud Inbox connected successfully.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('auth/unauthorized-domain')) {
-        setAuthError(
-          `This domain (${window.location.hostname}) is not yet allowlisted in Firebase Auth. Add "${window.location.hostname}" under Firebase Console → Authentication → Settings → Authorized domains.`
-        );
-      } else if (msg.includes('auth/popup-closed-by-user')) {
-        setAuthError('Google sign-in popup was closed before completing.');
-      } else {
-        setAuthError(msg || 'Google sign-in failed.');
+      const raw = err instanceof Error ? err.message : String(err);
+      let friendly = raw || 'Google sign-in failed.';
+      if (raw.includes('auth/unauthorized-domain')) {
+        const host = window.location.hostname;
+        setUnauthorizedDomainHint(host);
+        friendly = `This domain (${host}) is not authorized for Google Sign-In yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+      } else if (raw.includes('auth/popup-blocked')) {
+        friendly = 'Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
+      } else if (raw.includes('auth/popup-closed-by-user') || raw.includes('auth/cancelled-popup-request')) {
+        friendly = 'Google sign-in popup closed before completing. If this keeps happening on a live domain, make sure this domain is added under Firebase Authorized domains.';
       }
+      setAuthError(friendly);
+      setErrorMsg(friendly);
     } finally {
       setAuthBusy(false);
     }
@@ -354,6 +362,22 @@ export function AdminPage({
                 >
                   Switch Google Account
                 </button>
+              </div>
+            )}
+            {unauthorizedDomainHint && (
+              <div className="mt-3 p-3 bg-red-50 border border-red-200 text-xs text-red-900 rounded-sm space-y-1.5">
+                <p>
+                  Add <code className="font-mono font-semibold">{unauthorizedDomainHint}</code> to
+                  Firebase Authorized domains:
+                </p>
+                <a
+                  href="https://console.firebase.google.com/project/storied-octane-38f9p/authentication/settings"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block underline font-medium"
+                >
+                  Open Firebase Auth Settings →
+                </a>
               </div>
             )}
           </div>
@@ -600,26 +624,59 @@ export function AdminPage({
         )}
 
         {!isFirebaseAdmin && (
-          <div className="mt-6 p-4 bg-[#F0EDE6] border border-[#A58B72]/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#292720]">
-                Connect Google Cloud Inbox for Permanent Storage
-              </p>
-              <p className="text-xs text-[#777166] mt-0.5">
-                All new quote requests, PDFs, and messages are stored permanently in Cloud
-                Firestore. Sign in with Google (<code className="font-mono">aminulislam2025.skz@gmail.com</code>)
-                to view them here across deployments.
-              </p>
+          <div className="mt-6 p-4 bg-[#F0EDE6] border border-[#A58B72]/50 rounded-sm space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#292720]">
+                  Connect Google Cloud Inbox for Permanent Storage
+                </p>
+                <p className="text-xs text-[#777166] mt-0.5">
+                  All new quote requests, PDFs, and messages are stored permanently in Cloud
+                  Firestore. Sign in with Google (<code className="font-mono">aminulislam2025.skz@gmail.com</code>)
+                  to view them here across deployments.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={handleGoogleSignIn}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>{authBusy ? 'Connecting...' : 'Connect Google Account'}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleSignIn}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer shrink-0"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>Connect Google Account</span>
-            </button>
+            {hasUnauthorizedGoogleUser && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-xs text-amber-950 rounded-sm flex items-center justify-between gap-3">
+                <span>
+                  Signed in as <strong>{firebaseUser?.email}</strong>, which is not an authorized
+                  Admin email.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => signOutFirebaseAdmin()}
+                  className="underline font-medium cursor-pointer shrink-0"
+                >
+                  Switch Google Account
+                </button>
+              </div>
+            )}
+            {unauthorizedDomainHint && (
+              <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-900 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  Domain <code className="font-mono font-semibold">{unauthorizedDomainHint}</code>{' '}
+                  must be added to Firebase Console → Authentication → Settings → Authorized domains.
+                </span>
+                <a
+                  href="https://console.firebase.google.com/project/storied-octane-38f9p/authentication/settings"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-medium shrink-0"
+                >
+                  Open Firebase Auth Settings →
+                </a>
+              </div>
+            )}
           </div>
         )}
 
