@@ -103,6 +103,8 @@ export interface QuoteInquiry {
   attachment?: {
     originalName: string;
     storedName?: string;
+    chunkCount?: number;
+    storageSource?: 'firestore' | 'local';
     mimeType: string;
     sizeBytes: number;
   };
@@ -110,6 +112,7 @@ export interface QuoteInquiry {
   emailProvider: string;
   status: 'new' | 'reviewed' | 'archived';
   createdAt: string;
+  source?: 'firestore' | 'local';
 }
 
 export interface ContactSubmission {
@@ -122,6 +125,7 @@ export interface ContactSubmission {
   emailProvider: string;
   status: 'new' | 'reviewed' | 'archived';
   createdAt: string;
+  source?: 'firestore' | 'local';
 }
 
 export interface SubmissionResponse {

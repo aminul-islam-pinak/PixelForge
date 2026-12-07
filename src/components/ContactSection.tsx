@@ -7,10 +7,10 @@ import { SiteSettings, SubmissionResponse } from '../types/api';
 import { submitContactForm } from '../api/client';
 
 const contactSchema = z.object({
-  name: z.string().trim().min(2, 'Please enter your name.'),
-  email: z.string().trim().email('Please enter a valid email address.'),
-  subject: z.string().trim().min(3, 'Please enter a subject.'),
-  message: z.string().trim().min(10, 'Please enter at least 10 characters.'),
+  name: z.string().trim().min(2, 'Please enter your name.').max(120, 'Name must be 120 characters or fewer.'),
+  email: z.string().trim().email('Please enter a valid email address.').max(180, 'Email must be 180 characters or fewer.'),
+  subject: z.string().trim().min(3, 'Please enter a subject.').max(180, 'Subject must be 180 characters or fewer.'),
+  message: z.string().trim().min(10, 'Please enter at least 10 characters.').max(4000, 'Message must be 4000 characters or fewer.'),
   website: z.string().optional(),
 });
 

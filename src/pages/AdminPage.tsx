@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   ArrowLeft,
   CheckCircle2,
+  Cloud,
   Download,
   Eye,
   EyeOff,
@@ -26,6 +28,21 @@ import {
   TestimonialItem,
 } from '../types/api';
 import { adminApi, getAdminToken } from '../api/client';
+import {
+  deleteContactFromFirestore,
+  deleteQuoteFromFirestore,
+  downloadQuoteAttachmentFromFirestore,
+  fetchAdminInquiriesFromFirestore,
+  saveSiteContentToFirestore,
+  updateContactStatusInFirestore,
+  updateQuoteStatusInFirestore,
+} from '../api/firestoreStore';
+import {
+  auth,
+  isAuthorizedAdminUser,
+  signInWithAdminGoogle,
+  signOutFirebaseAdmin,
+} from '../firebase';
 import { updateDocumentSeo, useRouter } from '../lib/router';
 
 type AdminTab =
@@ -46,6 +63,8 @@ export function AdminPage({
   const { navigate } = useRouter();
   const [status, setStatus] = useState<AdminStatusResponse | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
   const [username, setUsername] = useState('pixelforge_admin');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -75,6 +94,11 @@ export function AdminPage({
   const [isNewTestimonial, setIsNewTestimonial] = useState(false);
   const [newAdminPass, setNewAdminPass] = useState('');
 
+  const isFirebaseAdmin = isAuthorizedAdminUser(firebaseUser);
+  const hasUnauthorizedGoogleUser = Boolean(firebaseUser && !isFirebaseAdmin);
+  const isBackendAdmin = Boolean(status?.authenticated && getAdminToken());
+  const isAnyAuthenticated = isFirebaseAdmin || isBackendAdmin;
+
   useEffect(() => {
     setSettingsForm(content.settings);
   }, [content.settings]);
@@ -83,11 +107,48 @@ export function AdminPage({
     updateDocumentSeo('Admin Dashboard – PixelForge', 'PixelForge content and inquiry portal.');
   }, []);
 
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setFirebaseAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
   const loadProtectedData = useCallback(async () => {
     try {
-      const data = await adminApi.getInquiries();
-      setQuotes(data.quotes);
-      setContacts(data.contacts);
+      const mergedQuotes = new Map<string, QuoteInquiry>();
+      const mergedContacts = new Map<string, ContactSubmission>();
+
+      if (isAuthorizedAdminUser(auth.currentUser)) {
+        const fsData = await fetchAdminInquiriesFromFirestore();
+        fsData.quotes.forEach((q) => mergedQuotes.set(q.id, q));
+        fsData.contacts.forEach((c) => mergedContacts.set(c.id, c));
+      }
+
+      if (getAdminToken()) {
+        try {
+          const localData = await adminApi.getInquiries();
+          localData.quotes.forEach((q) => {
+            if (!mergedQuotes.has(q.id)) {
+              mergedQuotes.set(q.id, { ...q, source: 'local' });
+            }
+          });
+          localData.contacts.forEach((c) => {
+            if (!mergedContacts.has(c.id)) {
+              mergedContacts.set(c.id, { ...c, source: 'local' });
+            }
+          });
+        } catch {
+          // Ignore backend-only error when Cloud Firestore is active
+        }
+      }
+
+      const sortDesc = <T extends { createdAt: string }>(arr: T[]) =>
+        arr.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+      setQuotes(sortDesc(Array.from(mergedQuotes.values())));
+      setContacts(sortDesc(Array.from(mergedContacts.values())));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load inquiries.');
     }
@@ -98,7 +159,7 @@ export function AdminPage({
       setStatusError(null);
       const st = await adminApi.getStatus();
       setStatus(st);
-      if (st.authenticated && getAdminToken()) {
+      if ((st.authenticated && getAdminToken()) || isAuthorizedAdminUser(auth.currentUser)) {
         await loadProtectedData();
       }
     } catch (err) {
@@ -112,10 +173,44 @@ export function AdminPage({
     refreshStatus();
   }, [refreshStatus]);
 
+  useEffect(() => {
+    if (firebaseAuthReady && isFirebaseAdmin) {
+      void loadProtectedData();
+    }
+  }, [firebaseAuthReady, isFirebaseAdmin, loadProtectedData]);
+
   const showNotice = (msg: string) => {
     setErrorMsg(null);
     setNotice(msg);
     window.setTimeout(() => setNotice(null), 4000);
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const user = await signInWithAdminGoogle();
+      if (!isAuthorizedAdminUser(user)) {
+        setAuthError(
+          `Signed in as ${user.email || 'unknown account'}, which does not have PixelForge Admin access. Please choose aminulislam2025.skz@gmail.com or md.aminulislampinak@gmail.com.`
+        );
+        return;
+      }
+      await loadProtectedData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('auth/unauthorized-domain')) {
+        setAuthError(
+          `This domain (${window.location.hostname}) is not yet allowlisted in Firebase Auth. Add "${window.location.hostname}" under Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (msg.includes('auth/popup-closed-by-user')) {
+        setAuthError('Google sign-in popup was closed before completing.');
+      } else {
+        setAuthError(msg || 'Google sign-in failed.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleSetup = async (e: React.FormEvent) => {
@@ -169,9 +264,23 @@ export function AdminPage({
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     adminApi.logout();
-    refreshStatus();
+    try {
+      await signOutFirebaseAdmin();
+    } catch {
+      // Ignore signout errors
+    }
+    setQuotes([]);
+    setContacts([]);
+    await refreshStatus();
+  };
+
+  const persistContentChanges = async (nextContent: PublicContentPayload) => {
+    onContentChange(nextContent);
+    if (isFirebaseAdmin) {
+      await saveSiteContentToFirestore(nextContent);
+    }
   };
 
   // Render loading or Auth Gate
@@ -190,7 +299,7 @@ export function AdminPage({
     );
   }
 
-  if (!status) {
+  if (!status || !firebaseAuthReady) {
     return (
       <div className="max-w-[520px] mx-auto px-4 py-24 text-center text-sm text-[#777166]">
         Checking admin portal status...
@@ -198,7 +307,7 @@ export function AdminPage({
     );
   }
 
-  if (!status.authenticated) {
+  if (!isAnyAuthenticated) {
     return (
       <div className="bg-[#FAF9F6] py-16 px-4">
         <div className="max-w-[460px] mx-auto bg-[#FFFFFF] border border-[#E5E1D9] p-8 rounded-sm">
@@ -213,6 +322,40 @@ export function AdminPage({
 
           <div className="w-10 h-10 bg-[#F0EDE6] border border-[#E5E1D9] flex items-center justify-center rounded-sm text-[#A58B72] mb-4">
             <Lock className="w-4 h-4" />
+          </div>
+
+          <div className="mb-6 pb-6 border-b border-[#E5E1D9]">
+            <h2 className="font-display text-2xl font-semibold text-[#292720]">
+              Cloud Portal Sign In
+            </h2>
+            <p className="mt-1.5 text-xs text-[#777166] leading-relaxed">
+              Sign in with your PixelForge Google account to access permanent Cloud Inquiries,
+              download attachments, and save site edits across sessions.
+            </p>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleGoogleSignIn}
+              className="mt-4 w-full py-3 px-4 text-sm font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2.5"
+            >
+              <Cloud className="w-4 h-4" />
+              <span>{authBusy ? 'Connecting...' : 'Sign in with Google'}</span>
+            </button>
+            {hasUnauthorizedGoogleUser && (
+              <div className="mt-3 p-3 bg-amber-50 border border-amber-200 text-xs text-amber-950 rounded-sm space-y-2">
+                <p>
+                  Signed in as <strong>{firebaseUser?.email}</strong>, which is not authorized for
+                  Admin access.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => signOutFirebaseAdmin()}
+                  className="underline font-medium cursor-pointer"
+                >
+                  Switch Google Account
+                </button>
+              </div>
+            )}
           </div>
 
           {status.needsSetup ? (
@@ -456,6 +599,30 @@ export function AdminPage({
           </div>
         )}
 
+        {!isFirebaseAdmin && (
+          <div className="mt-6 p-4 bg-[#F0EDE6] border border-[#A58B72]/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#292720]">
+                Connect Google Cloud Inbox for Permanent Storage
+              </p>
+              <p className="text-xs text-[#777166] mt-0.5">
+                All new quote requests, PDFs, and messages are stored permanently in Cloud
+                Firestore. Sign in with Google (<code className="font-mono">aminulislam2025.skz@gmail.com</code>)
+                to view them here across deployments.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleGoogleSignIn}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium bg-[#292720] text-[#FAF9F6] hover:bg-[#3f3b31] rounded-sm cursor-pointer shrink-0"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>Connect Google Account</span>
+            </button>
+          </div>
+        )}
+
         {/* TAB 1: INQUIRIES */}
         {tab === 'inquiries' && (() => {
           const filteredQuotes =
@@ -470,10 +637,11 @@ export function AdminPage({
               <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-4 sm:p-5 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#A58B72]">
-                    Manual Review Portal
+                    Manual Review Portal {isFirebaseAdmin ? '· Cloud Synced' : ''}
                   </p>
                   <p className="text-xs text-[#777166] mt-0.5">
-                    All submitted quote forms, PDF/file attachments, and contact messages appear here immediately.
+                    All submitted quote forms, PDF/file attachments, and contact messages are stored
+                    permanently in Cloud Firestore for manual review.
                   </p>
                 </div>
 
@@ -536,21 +704,45 @@ export function AdminPage({
                                 Submitted: {new Date(q.createdAt).toLocaleString()}
                               </p>
                             </div>
-                            <select
-                              aria-label={`Status for ${q.fullName}`}
-                              value={q.status}
-                              onChange={async (e) => {
-                                const next = e.target.value as 'new' | 'reviewed' | 'archived';
-                                await adminApi.updateQuoteStatus(q.id, next);
-                                await loadProtectedData();
-                                showNotice('Quote status updated.');
-                              }}
-                              className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
-                            >
-                              <option value="new">New</option>
-                              <option value="reviewed">Reviewed</option>
-                              <option value="archived">Archived</option>
-                            </select>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <select
+                                aria-label={`Status for ${q.fullName}`}
+                                value={q.status}
+                                onChange={async (e) => {
+                                  const next = e.target.value as 'new' | 'reviewed' | 'archived';
+                                  if (q.source === 'firestore' || isFirebaseAdmin) {
+                                    await updateQuoteStatusInFirestore(q.id, next);
+                                  } else {
+                                    await adminApi.updateQuoteStatus(q.id, next);
+                                  }
+                                  await loadProtectedData();
+                                  showNotice('Quote status updated.');
+                                }}
+                                className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
+                              >
+                                <option value="new">New</option>
+                                <option value="reviewed">Reviewed</option>
+                                <option value="archived">Archived</option>
+                              </select>
+                              {(q.source === 'firestore' || isFirebaseAdmin) && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete quote from ${q.fullName}`}
+                                  title="Delete quote"
+                                  onClick={async () => {
+                                    await deleteQuoteFromFirestore(
+                                      q.id,
+                                      q.attachment?.chunkCount || 0
+                                    );
+                                    await loadProtectedData();
+                                    showNotice('Quote deleted from Cloud Portal.');
+                                  }}
+                                  className="p-1 text-red-700 bg-[#FFFFFF] border border-[#E5E1D9] hover:border-red-300 rounded-sm cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <p className="mt-2.5 text-xs font-medium text-[#A58B72]">{q.service}</p>
                           <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
@@ -570,15 +762,28 @@ export function AdminPage({
                                   </p>
                                 </div>
                               </div>
-                              {q.attachment.storedName ? (
+                              {q.attachment.storageSource === 'firestore' ||
+                              (q.attachment.chunkCount ?? 0) > 0 ||
+                              q.attachment.storedName ? (
                                 <button
                                   type="button"
                                   onClick={async () => {
                                     try {
-                                      await adminApi.downloadQuoteAttachment(
-                                        q.id,
-                                        q.attachment!.originalName
-                                      );
+                                      if (
+                                        q.attachment!.storageSource === 'firestore' ||
+                                        (q.attachment!.chunkCount ?? 0) > 0
+                                      ) {
+                                        await downloadQuoteAttachmentFromFirestore(
+                                          q.id,
+                                          q.attachment!.originalName,
+                                          q.attachment!.mimeType
+                                        );
+                                      } else {
+                                        await adminApi.downloadQuoteAttachment(
+                                          q.id,
+                                          q.attachment!.originalName
+                                        );
+                                      }
                                     } catch (err) {
                                       setErrorMsg(
                                         err instanceof Error
@@ -601,7 +806,9 @@ export function AdminPage({
                           <div className="mt-3 pt-2 border-t border-[#E5E1D9] flex flex-wrap items-center gap-3 text-[11px] text-[#777166]">
                             {q.budget && <span>Budget: {q.budget}</span>}
                             {q.deadline && <span>Deadline: {q.deadline}</span>}
-                            <span>Delivery: {q.emailDelivered ? 'Emailed & Saved' : 'Saved in Portal'}</span>
+                            <span>
+                              Storage: {q.source === 'firestore' ? 'Permanent Cloud DB' : 'Server Session'}
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -627,28 +834,49 @@ export function AdminPage({
                                 Submitted: {new Date(c.createdAt).toLocaleString()}
                               </p>
                             </div>
-                            <select
-                              aria-label={`Status for ${c.name}`}
-                              value={c.status}
-                              onChange={async (e) => {
-                                const next = e.target.value as 'new' | 'reviewed' | 'archived';
-                                await adminApi.updateContactStatus(c.id, next);
-                                await loadProtectedData();
-                                showNotice('Contact status updated.');
-                              }}
-                              className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
-                            >
-                              <option value="new">New</option>
-                              <option value="reviewed">Reviewed</option>
-                              <option value="archived">Archived</option>
-                            </select>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <select
+                                aria-label={`Status for ${c.name}`}
+                                value={c.status}
+                                onChange={async (e) => {
+                                  const next = e.target.value as 'new' | 'reviewed' | 'archived';
+                                  if (c.source === 'firestore' || isFirebaseAdmin) {
+                                    await updateContactStatusInFirestore(c.id, next);
+                                  } else {
+                                    await adminApi.updateContactStatus(c.id, next);
+                                  }
+                                  await loadProtectedData();
+                                  showNotice('Contact status updated.');
+                                }}
+                                className="text-xs bg-[#FFFFFF] border border-[#E5E1D9] px-2 py-1 rounded-sm"
+                              >
+                                <option value="new">New</option>
+                                <option value="reviewed">Reviewed</option>
+                                <option value="archived">Archived</option>
+                              </select>
+                              {(c.source === 'firestore' || isFirebaseAdmin) && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete message from ${c.name}`}
+                                  title="Delete message"
+                                  onClick={async () => {
+                                    await deleteContactFromFirestore(c.id);
+                                    await loadProtectedData();
+                                    showNotice('Message deleted from Cloud Portal.');
+                                  }}
+                                  className="p-1 text-red-700 bg-[#FFFFFF] border border-[#E5E1D9] hover:border-red-300 rounded-sm cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <p className="mt-2.5 text-xs font-medium text-[#A58B72]">{c.subject}</p>
                           <p className="mt-1.5 text-xs text-[#292720] whitespace-pre-wrap">
                             {c.message}
                           </p>
                           <div className="mt-3 pt-2 border-t border-[#E5E1D9] text-[11px] text-[#777166]">
-                            Delivery: {c.emailDelivered ? 'Emailed & Saved' : 'Saved in Portal'}
+                            Storage: {c.source === 'firestore' ? 'Permanent Cloud DB' : 'Server Session'}
                           </div>
                         </div>
                       ))}
@@ -668,8 +896,12 @@ export function AdminPage({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    const updated = await adminApi.saveService(editingService, false);
-                    onContentChange({ ...content, services: updated });
+                    const updated = isBackendAdmin
+                      ? await adminApi.saveService(editingService, false)
+                      : content.services.map((s) =>
+                          s.slug === editingService.slug ? editingService : s
+                        );
+                    await persistContentChanges({ ...content, services: updated });
                     setEditingService(null);
                     showNotice('Service updated.');
                   } catch (err) {
@@ -800,11 +1032,21 @@ export function AdminPage({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    const updated = await adminApi.savePortfolioItem(
-                      editingPortfolio,
-                      isNewPortfolio
-                    );
-                    onContentChange({ ...content, portfolio: updated });
+                    let updated: PortfolioItem[];
+                    if (isBackendAdmin) {
+                      updated = await adminApi.savePortfolioItem(editingPortfolio, isNewPortfolio);
+                    } else if (isNewPortfolio) {
+                      const newItem = {
+                        ...editingPortfolio,
+                        id: editingPortfolio.id || `pf_${Date.now().toString(36)}`,
+                      };
+                      updated = [newItem, ...content.portfolio];
+                    } else {
+                      updated = content.portfolio.map((p) =>
+                        p.id === editingPortfolio.id ? editingPortfolio : p
+                      );
+                    }
+                    await persistContentChanges({ ...content, portfolio: updated });
                     setEditingPortfolio(null);
                     showNotice('Portfolio item saved.');
                   } catch (err) {
@@ -934,8 +1176,10 @@ export function AdminPage({
                       type="button"
                       aria-label={`Delete ${item.title}`}
                       onClick={async () => {
-                        const updated = await adminApi.deletePortfolioItem(item.id);
-                        onContentChange({ ...content, portfolio: updated });
+                        const updated = isBackendAdmin
+                          ? await adminApi.deletePortfolioItem(item.id)
+                          : content.portfolio.filter((p) => p.id !== item.id);
+                        await persistContentChanges({ ...content, portfolio: updated });
                         showNotice('Portfolio item removed.');
                       }}
                       className="p-1.5 text-red-700 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm cursor-pointer"
@@ -981,8 +1225,17 @@ export function AdminPage({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    const updated = await adminApi.saveBlogPost(editingBlog, isNewBlog);
-                    onContentChange({ ...content, blogPosts: updated });
+                    let updated: BlogPost[];
+                    if (isBackendAdmin) {
+                      updated = await adminApi.saveBlogPost(editingBlog, isNewBlog);
+                    } else if (isNewBlog) {
+                      updated = [editingBlog, ...content.blogPosts];
+                    } else {
+                      updated = content.blogPosts.map((b) =>
+                        b.slug === editingBlog.slug ? editingBlog : b
+                      );
+                    }
+                    await persistContentChanges({ ...content, blogPosts: updated });
                     setEditingBlog(null);
                     showNotice('Article saved.');
                   } catch (err) {
@@ -1124,8 +1377,10 @@ export function AdminPage({
                       type="button"
                       aria-label={`Delete ${post.title}`}
                       onClick={async () => {
-                        const updated = await adminApi.deleteBlogPost(post.slug);
-                        onContentChange({ ...content, blogPosts: updated });
+                        const updated = isBackendAdmin
+                          ? await adminApi.deleteBlogPost(post.slug)
+                          : content.blogPosts.filter((b) => b.slug !== post.slug);
+                        await persistContentChanges({ ...content, blogPosts: updated });
                         showNotice('Article deleted.');
                       }}
                       className="p-1.5 text-red-700 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm cursor-pointer"
@@ -1168,11 +1423,24 @@ export function AdminPage({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    const updated = await adminApi.saveTestimonial(
-                      editingTestimonial,
-                      isNewTestimonial
-                    );
-                    onContentChange({ ...content, testimonials: updated });
+                    let updated: TestimonialItem[];
+                    if (isBackendAdmin) {
+                      updated = await adminApi.saveTestimonial(
+                        editingTestimonial,
+                        isNewTestimonial
+                      );
+                    } else if (isNewTestimonial) {
+                      const item = {
+                        ...editingTestimonial,
+                        id: editingTestimonial.id || `tm_${Date.now().toString(36)}`,
+                      };
+                      updated = [item, ...content.testimonials];
+                    } else {
+                      updated = content.testimonials.map((t) =>
+                        t.id === editingTestimonial.id ? editingTestimonial : t
+                      );
+                    }
+                    await persistContentChanges({ ...content, testimonials: updated });
                     setEditingTestimonial(null);
                     showNotice('Testimonial saved.');
                   } catch (err) {
@@ -1305,8 +1573,10 @@ export function AdminPage({
                       type="button"
                       aria-label={`Delete testimonial by ${t.clientName}`}
                       onClick={async () => {
-                        const updated = await adminApi.deleteTestimonial(t.id);
-                        onContentChange({ ...content, testimonials: updated });
+                        const updated = isBackendAdmin
+                          ? await adminApi.deleteTestimonial(t.id)
+                          : content.testimonials.filter((item) => item.id !== t.id);
+                        await persistContentChanges({ ...content, testimonials: updated });
                         showNotice('Testimonial removed.');
                       }}
                       className="p-1.5 text-red-700 bg-[#FAF9F6] border border-[#E5E1D9] rounded-sm cursor-pointer"
@@ -1327,8 +1597,10 @@ export function AdminPage({
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  const updated = await adminApi.updateSettings(settingsForm);
-                  onContentChange({ ...content, settings: updated });
+                  const updated = isBackendAdmin
+                    ? await adminApi.updateSettings(settingsForm)
+                    : settingsForm;
+                  await persistContentChanges({ ...content, settings: updated });
                   showNotice('Site settings & Upwork links saved.');
                 } catch (err) {
                   setErrorMsg(err instanceof Error ? err.message : 'Failed to save settings.');
@@ -1454,11 +1726,13 @@ export function AdminPage({
             <div className="lg:col-span-4 space-y-6">
               <div className="bg-[#FFFFFF] border border-[#E5E1D9] p-6 rounded-sm space-y-3">
                 <h3 className="font-display text-2xl font-semibold text-[#292720]">
-                  Inquiry Storage &amp; Email Transport
+                  Inquiry Storage &amp; Cloud Sync
                 </h3>
                 <p className="text-xs text-[#777166]">
                   Portal Inbox:{' '}
-                  <strong className="text-[#292720]">Active (Quotes, Messages &amp; PDFs Saved)</strong>
+                  <strong className="text-[#292720]">
+                    Active (Permanent Cloud Firestore Database)
+                  </strong>
                 </p>
                 <p className="text-xs text-[#777166]">
                   Auto-Email Relay:{' '}
@@ -1467,13 +1741,9 @@ export function AdminPage({
                   </strong>
                 </p>
                 <p className="text-xs text-[#777166] leading-relaxed">
-                  All submissions and attachments are stored directly in the{' '}
-                  <strong>Inquiries</strong> tab for manual checking and file download. When you
-                  later host the site and want automatic email copies, add{' '}
-                  <code className="font-mono">RESEND_API_KEY</code> or{' '}
-                  <code className="font-mono">SMTP_HOST</code>,{' '}
-                  <code className="font-mono">SMTP_USER</code>, and{' '}
-                  <code className="font-mono">SMTP_PASS</code> in environment settings.
+                  All submitted quotes, contact messages, and PDF/file attachments are saved
+                  permanently in Cloud Firestore so they remain available across restarts, cold
+                  starts, and deployments.
                 </p>
               </div>
 

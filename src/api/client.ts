@@ -11,6 +11,12 @@ import {
   TestimonialItem,
 } from '../types/api';
 
+import {
+  fetchSiteContentFromFirestore,
+  submitContactToFirestore,
+  submitQuoteToFirestore,
+} from './firestoreStore';
+
 // Admin Bearer token kept strictly in JS memory (never persisted in localStorage/sessionStorage)
 let adminBearerToken: string | null = null;
 
@@ -40,20 +46,67 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
 }
 
 export async function fetchPublicContent(): Promise<PublicContentPayload> {
-  const res = await fetch('/api/content');
-  const json = await parseJsonSafe<{ ok: boolean; data?: PublicContentPayload; error?: string }>(res);
-  if (!res.ok || !json.ok || !json.data) {
-    throw new Error(json.error || 'Failed to load site content.');
+  const [apiResult, firestoreResult] = await Promise.allSettled([
+    fetch('/api/content').then(async (res) => {
+      const json = await parseJsonSafe<{
+        ok: boolean;
+        data?: PublicContentPayload;
+        error?: string;
+      }>(res);
+      if (!res.ok || !json.ok || !json.data) {
+        throw new Error(json.error || 'Failed to load site content.');
+      }
+      return json.data;
+    }),
+    fetchSiteContentFromFirestore(),
+  ]);
+
+  const apiData = apiResult.status === 'fulfilled' ? apiResult.value : null;
+  const fsData = firestoreResult.status === 'fulfilled' ? firestoreResult.value : null;
+
+  if (fsData && apiData) {
+    return {
+      settings: { ...apiData.settings, ...(fsData.settings || {}) },
+      services: fsData.services.length > 0 ? fsData.services : apiData.services,
+      portfolio: fsData.portfolio.length > 0 ? fsData.portfolio : apiData.portfolio,
+      blogPosts: fsData.blogPosts.length > 0 ? fsData.blogPosts : apiData.blogPosts,
+      testimonials:
+        fsData.testimonials.length > 0 ? fsData.testimonials : apiData.testimonials,
+      faqs: fsData.faqs.length > 0 ? fsData.faqs : apiData.faqs,
+    };
   }
-  return json.data;
+
+  if (fsData) return fsData;
+  if (apiData) return apiData;
+
+  throw new Error(
+    apiResult.status === 'rejected' && apiResult.reason instanceof Error
+      ? apiResult.reason.message
+      : 'Failed to load site content.'
+  );
 }
 
 export async function submitQuoteForm(formData: FormData): Promise<SubmissionResponse> {
-  const res = await fetch('/api/quote', {
-    method: 'POST',
-    body: formData,
-  });
-  return parseJsonSafe<SubmissionResponse>(res);
+  const website = String(formData.get('website') || '');
+  if (website.trim().length > 0) {
+    return { ok: false, error: 'Spam verification failed.' };
+  }
+
+  const rawAttachment = formData.get('attachment');
+  const attachmentFile = rawAttachment instanceof File && rawAttachment.size > 0 ? rawAttachment : null;
+
+  return submitQuoteToFirestore(
+    {
+      fullName: String(formData.get('fullName') || ''),
+      email: String(formData.get('email') || ''),
+      companyName: String(formData.get('companyName') || ''),
+      service: String(formData.get('service') || ''),
+      description: String(formData.get('description') || ''),
+      budget: String(formData.get('budget') || ''),
+      deadline: String(formData.get('deadline') || ''),
+    },
+    attachmentFile
+  );
 }
 
 export async function submitContactForm(payload: {
@@ -63,12 +116,16 @@ export async function submitContactForm(payload: {
   message: string;
   website: string;
 }): Promise<SubmissionResponse> {
-  const res = await fetch('/api/contact', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+  if (payload.website.trim().length > 0) {
+    return { ok: false, error: 'Spam verification failed.' };
+  }
+
+  return submitContactToFirestore({
+    name: payload.name,
+    email: payload.email,
+    subject: payload.subject,
+    message: payload.message,
   });
-  return parseJsonSafe<SubmissionResponse>(res);
 }
 
 export const adminApi = {

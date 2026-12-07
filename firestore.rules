@@ -1,0 +1,275 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'aminulislam2025.skz@gmail.com'
+          || request.auth.token.email == 'md.aminulislampinak@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    // Validation blueprint: QuoteInquiry
+    function isValidQuote(data) {
+      return data.keys().hasAll([
+          'id',
+          'fullName',
+          'email',
+          'requestedService',
+          'description',
+          'hasAttachment',
+          'emailDelivered',
+          'emailProvider',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'fullName',
+          'email',
+          'companyName',
+          'requestedService',
+          'description',
+          'budget',
+          'deadline',
+          'hasAttachment',
+          'attachmentName',
+          'attachmentMimeType',
+          'attachmentSizeBytes',
+          'attachmentChunkCount',
+          'emailDelivered',
+          'emailProvider',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id.size() >= 3
+        && data.id.size() <= 80
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 140))
+        && data.requestedService is string && data.requestedService.size() >= 2 && data.requestedService.size() <= 120
+        && data.description is string && data.description.size() >= 15 && data.description.size() <= 4000
+        && (!('budget' in data) || (data.budget is string && data.budget.size() <= 80))
+        && (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 80))
+        && data.hasAttachment is bool
+        && (!data.hasAttachment || (
+          'attachmentName' in data && data.attachmentName is string && data.attachmentName.size() >= 1 && data.attachmentName.size() <= 255
+          && 'attachmentMimeType' in data && data.attachmentMimeType is string && data.attachmentMimeType.size() >= 1 && data.attachmentMimeType.size() <= 120
+          && 'attachmentSizeBytes' in data && data.attachmentSizeBytes is int && data.attachmentSizeBytes >= 1 && data.attachmentSizeBytes <= 5242880
+          && 'attachmentChunkCount' in data && data.attachmentChunkCount is int && data.attachmentChunkCount >= 1 && data.attachmentChunkCount <= 20
+        ))
+        && (data.hasAttachment || (
+          !('attachmentName' in data)
+          && !('attachmentMimeType' in data)
+          && !('attachmentSizeBytes' in data)
+          && !('attachmentChunkCount' in data)
+        ))
+        && data.emailDelivered is bool
+        && data.emailProvider is string && data.emailProvider.size() >= 1 && data.emailProvider.size() <= 60
+        && data.status in ['new', 'reviewed', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: QuoteAttachmentChunk
+    function isValidQuoteChunk(data) {
+      return data.keys().hasAll(['index', 'chunkPayload', 'createdAt'])
+        && data.keys().hasOnly(['index', 'chunkPayload', 'createdAt'])
+        && data.index is int && data.index >= 0 && data.index < 20
+        && data.chunkPayload is string && data.chunkPayload.size() >= 1 && data.chunkPayload.size() <= 750000
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: ContactMessage
+    function isValidContact(data) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'email',
+          'subject',
+          'message',
+          'emailDelivered',
+          'emailProvider',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'email',
+          'subject',
+          'message',
+          'emailDelivered',
+          'emailProvider',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id.size() >= 3
+        && data.id.size() <= 80
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 180
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 4000
+        && data.emailDelivered is bool
+        && data.emailProvider is string && data.emailProvider.size() >= 1 && data.emailProvider.size() <= 60
+        && data.status in ['new', 'reviewed', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: SiteContentBundle
+    function isValidSiteContentBundle(data) {
+      return data.keys().hasAll([
+          'settings',
+          'services',
+          'portfolio',
+          'blogPosts',
+          'testimonials',
+          'faqs',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'settings',
+          'services',
+          'portfolio',
+          'blogPosts',
+          'testimonials',
+          'faqs',
+          'updatedAt'
+        ])
+        && data.settings is map
+        && data.services is list && data.services.size() <= 50 && (data.services.size() == 0 || data.services[0] is map)
+        && data.portfolio is list && data.portfolio.size() <= 100 && (data.portfolio.size() == 0 || data.portfolio[0] is map)
+        && data.blogPosts is list && data.blogPosts.size() <= 100 && (data.blogPosts.size() == 0 || data.blogPosts[0] is map)
+        && data.testimonials is list && data.testimonials.size() <= 50 && (data.testimonials.size() == 0 || data.testimonials[0] is map)
+        && data.faqs is list && data.faqs.size() <= 50 && (data.faqs.size() == 0 || data.faqs[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: AdminUser
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.createdAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+
+    // Quote inquiries (public visitors can create with status='new'; only admin reads/updates/deletes)
+    match /quotes/{quoteId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(quoteId)
+        && isValidQuote(incoming())
+        && incoming().id == quoteId
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(quoteId)
+        && isValidQuote(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(quoteId);
+
+      // Attachment chunks (atomically linked to the parent quote creation batch)
+      match /chunks/{chunkId} {
+        allow get, list: if isAdmin() && isValidId(quoteId);
+        allow create: if isValidId(quoteId)
+          && isValidId(chunkId)
+          && isValidQuoteChunk(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/quotes/$(quoteId))
+          && getAfter(/databases/$(database)/documents/quotes/$(quoteId)).data.hasAttachment == true
+          && getAfter(/databases/$(database)/documents/quotes/$(quoteId)).data.status == 'new'
+          && getAfter(/databases/$(database)/documents/quotes/$(quoteId)).data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(quoteId) && isValidId(chunkId);
+      }
+    }
+
+    // Contact messages (public visitors can create with status='new'; only admin reads/updates/deletes)
+    match /contacts/{contactId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(contactId)
+        && isValidContact(incoming())
+        && incoming().id == contactId
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(contactId)
+        && isValidContact(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(contactId);
+    }
+
+    // Public site CMS content bundle (1-doc read for visitors; writes restricted to verified admin)
+    match /site_content/{docId} {
+      allow get: if docId == 'bundle';
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && docId == 'bundle'
+        && isValidSiteContentBundle(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && docId == 'bundle'
+        && isValidSiteContentBundle(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Admin users registry
+    match /admins/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

@@ -8,16 +8,17 @@ import { submitQuoteForm } from '../api/client';
 import { useRouter } from '../lib/router';
 
 const quoteSchema = z.object({
-  fullName: z.string().trim().min(2, 'Please enter your full name.'),
-  email: z.string().trim().email('Please enter a valid email address.'),
-  companyName: z.string().trim().optional(),
-  service: z.string().min(2, 'Please select a service.'),
+  fullName: z.string().trim().min(2, 'Please enter your full name.').max(120, 'Name must be 120 characters or fewer.'),
+  email: z.string().trim().email('Please enter a valid email address.').max(180, 'Email must be 180 characters or fewer.'),
+  companyName: z.string().trim().max(140, 'Company name must be 140 characters or fewer.').optional(),
+  service: z.string().min(2, 'Please select a service.').max(120),
   description: z
     .string()
     .trim()
-    .min(15, 'Please describe your project scope (minimum 15 characters).'),
-  budget: z.string().trim().optional(),
-  deadline: z.string().trim().optional(),
+    .min(15, 'Please describe your project scope (minimum 15 characters).')
+    .max(4000, 'Description must be 4000 characters or fewer.'),
+  budget: z.string().trim().max(80, 'Budget must be 80 characters or fewer.').optional(),
+  deadline: z.string().trim().max(80, 'Deadline must be 80 characters or fewer.').optional(),
   website: z.string().optional(),
 });
 

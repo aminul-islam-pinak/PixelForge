@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "QuoteInquiry": {
+      "title": "QuoteInquiry",
+      "description": "Submitted project quote request stored permanently in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "requestedService": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 4000
+        },
+        "budget": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "hasAttachment": {
+          "type": "boolean"
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "attachmentSizeBytes": {
+          "type": "integer"
+        },
+        "attachmentChunkCount": {
+          "type": "integer"
+        },
+        "emailDelivered": {
+          "type": "boolean"
+        },
+        "emailProvider": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "email",
+        "requestedService",
+        "description",
+        "hasAttachment",
+        "emailDelivered",
+        "emailProvider",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuoteAttachmentChunk": {
+      "title": "QuoteAttachmentChunk",
+      "description": "Base64-encoded slice of an uploaded quote attachment.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "chunkPayload": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["index", "chunkPayload", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Submitted contact inquiry stored permanently in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+        },
+        "emailDelivered": {
+          "type": "boolean"
+        },
+        "emailProvider": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "subject",
+        "message",
+        "emailDelivered",
+        "emailProvider",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteContentBundle": {
+      "title": "SiteContentBundle",
+      "description": "Editable public agency content (settings, services, portfolio, blog, testimonials, faqs).",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object"
+        },
+        "services": {
+          "type": "array"
+        },
+        "portfolio": {
+          "type": "array"
+        },
+        "blogPosts": {
+          "type": "array"
+        },
+        "testimonials": {
+          "type": "array"
+        },
+        "faqs": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "settings",
+        "services",
+        "portfolio",
+        "blogPosts",
+        "testimonials",
+        "faqs",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicitly authorized admin user entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/quotes/{quoteId}": {
+      "schema": {
+        "$ref": "#/entities/QuoteInquiry"
+      },
+      "description": "Project quote requests submitted by prospective clients."
+    },
+    "/quotes/{quoteId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/QuoteAttachmentChunk"
+      },
+      "description": "Chunked file attachment data belonging to a parent quote request."
+    },
+    "/contacts/{contactId}": {
+      "schema": {
+        "$ref": "#/entities/ContactMessage"
+      },
+      "description": "Direct contact form submissions."
+    },
+    "/site_content/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SiteContentBundle"
+      },
+      "description": "Publicly readable agency CMS bundle managed by admins."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Authorized admin accounts."
+    }
+  }
+}
